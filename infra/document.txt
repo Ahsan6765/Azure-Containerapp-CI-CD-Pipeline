@@ -1,0 +1,9 @@
+================
+for creating docker image and push it to contianer registry.
+================
+
+az acr login --name devacr1234567
+docker build -t myapp:v1 .
+docker tag myapp:v1 devacr1234567.azurecr.io/myapp:v1
+docker push devacr1234567.azurecr.io/myapp:v1
+az acr repository list --name devacr1234567 --output table

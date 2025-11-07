@@ -1,0 +1,157 @@
+
+
+#================================================
+# resource group Module
+#================================================
+module "resource_group" {
+  source   = "../../modules/resource_group"
+  rg_name  = var.rg_name
+  location = var.location
+}
+
+
+#================================================
+# azure contaienr registry Module
+#================================================
+module "acr" {
+  source              = "../../modules/acr"
+  acr_name            = var.acr_name
+  resource_group_name = module.resource_group.resource_group_name
+  location            = var.location
+  acr_image_name      = var.acr_image_name
+  acr_image_tag       = var.acr_image_tag
+}
+
+
+#================================================
+# containerapp_env Module
+#================================================
+module "container_app_env" {
+  source                 = "../../modules/container_app_env"
+  container_app_env_name = var.container_app_env_name
+  resource_group_name    = module.resource_group.resource_group_name
+  location               = var.location
+  depends_on             = [module.key_vault]
+
+}
+
+
+#================================================
+# containerapp Module
+#================================================
+
+module "container_app" {
+  source               = "../../modules/container_app"
+  container_app_name   = var.container_app_name
+  resource_group_name  = module.resource_group.resource_group_name
+  location             = var.location
+  container_app_env_id = module.container_app_env.container_app_env_id
+  # acr_login_server     = module.acr.acr_login_server
+  # acr_id               = module.acr.acr_id
+  acr_id           = module.acr.acr_id
+  acr_login_server = module.acr.acr_login_server
+
+
+  acr_image_name = var.acr_image_name
+  acr_image_tag  = var.acr_image_tag
+  depends_on = [
+    azurerm_role_assignment.acr_pull
+  ]
+
+}
+
+# resource "azurerm_role_assignment" "acr_pull" {
+#   principal_id   = module.container_app.container_app_id != null ? azurerm_container_app.app.identity[0].principal_id : null
+#   role_definition_name = "AcrPull"
+#   scope          = azurerm_container_registry.acr.id
+
+#   depends_on = [
+#     module.container_app
+#   ]
+# }
+
+
+
+
+
+
+# Assign ACR permissions BEFORE Container App exists
+resource "azurerm_role_assignment" "acr_pull" {
+  scope                = module.acr.acr_id
+  role_definition_name = "AcrPull"
+  principal_id = module.container_app.principal_id
+    # depends_on           = [module.container_app]
+
+}
+
+
+
+
+#================================================
+# Key Vault Module
+#================================================
+
+# module "key_vault" {
+#   source = "../../modules/key_vault"
+
+#   key_vault_name              = "dev-keyvault"
+#   location                    = var.location
+#   resource_group_name    = module.resource_group.resource_group_name
+#   sku_name                    = "standard"
+#   tenant_id                   = data.azurerm_client_config.current.tenant_id
+#   public_network_access_enabled = true
+
+#   enable_rbac_access = false
+#   object_id          = data.azurerm_client_config.current.object_id
+# }
+
+
+
+
+
+
+
+
+
+
+
+#================================================
+# Data source for current Azure Client
+#================================================
+data "azurerm_client_config" "current" {}
+
+#================================================
+# Key Vault Module
+#================================================
+module "key_vault" {
+  source = "../../modules/key_vault"
+
+  key_vault_name                = "${var.environment}-kv-app"
+  location                      = var.location
+  resource_group_name           = module.resource_group.resource_group_name
+  sku_name                      = "standard"
+  tenant_id                     = data.azurerm_client_config.current.tenant_id
+  public_network_access_enabled = true
+
+  enable_rbac_access = false
+  object_id          = data.azurerm_client_config.current.object_id
+  depends_on         = [module.resource_group]
+
+
+  access_policies = [
+    {
+      tenant_id = data.azurerm_client_config.current.tenant_id
+      object_id = data.azurerm_client_config.current.object_id
+
+      key_permissions = [
+        "Get", "List", "Create", "Update", "Delete", "Recover", "Backup", "Restore"
+      ]
+      secret_permissions = [
+        "Get", "List", "Set", "Delete", "Recover", "Backup", "Restore"
+      ]
+      certificate_permissions = [
+        "Get", "List", "Create", "Update", "Delete", "Import", "Recover", "Backup", "Restore"
+      ]
+    }
+  ]
+}

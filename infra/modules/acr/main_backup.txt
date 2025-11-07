@@ -1,0 +1,25 @@
+
+resource "azurerm_container_registry" "acr" {
+  name                = var.acr_name
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  sku                 = "Basic"
+  admin_enabled       = true
+}
+
+resource "null_resource" "acr_build_image" {
+  provisioner "local-exec" {
+    command = <<EOT
+az acr build --registry ${azurerm_container_registry.acr.name} `
+  --image ${var.acr_image_name}:${var.acr_image_tag} `
+  --resource-group ${var.resource_group_name} `
+  ${path.module}/../../sample-docker-app
+EOT
+
+    interpreter = ["PowerShell", "-Command"]
+  }
+
+  depends_on = [azurerm_container_registry.acr]
+}
+
+

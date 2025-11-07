@@ -1,0 +1,125 @@
+
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: "ubuntu-latest"
+
+parameters:
+  - name: environment
+    type: string
+    default: dev
+    values:
+      - dev
+
+variables:
+  terraformVersion: "1.9.8"
+  tfWorkingDirectory: "infra/environments/${{ parameters.environment }}"
+  azureServiceConnection: "azure con subs"
+
+stages:
+  - stage: Terraform
+    displayName: Terraform Deployment
+    jobs:
+      - job: Deploy
+        displayName: Terraform Deployment Job
+        steps:
+          - checkout: self
+
+          # ✅ Azure CLI Login (must use 'AzureCLI@2' correctly)
+          - task: AzureCLI@2
+            displayName: Azure CLI Login
+            inputs:
+              azureSubscription: "$(azureServiceConnection)"
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              inlineScript: |
+                echo "Already logged in via service connection."
+
+          # ✅ Install Terraform
+          - task: TerraformInstaller@1
+            displayName: Install Terraform
+            inputs:
+              terraformVersion: $(terraformVersion)
+
+          # ✅ Terraform Init
+          - task: TerraformTaskV4@4
+            displayName: Terraform Init
+            inputs:
+              provider: "azurerm"
+              command: "init"
+              workingDirectory: "$(tfWorkingDirectory)"
+              backendServiceArm: "$(azureServiceConnection)"
+              backendAzureRmResourceGroupName: "ah-db-rg"
+              backendAzureRmStorageAccountName: "tfstate1234512"
+              backendAzureRmContainerName: "ahsantfstate"
+              backendAzureRmKey: "${{ parameters.environment }}.tfstate"
+              backendAzureRmUseEntraIdForAuthentication: true
+
+          # ✅ Terraform Plan
+          - task: TerraformTaskV4@4
+            displayName: Terraform Plan
+            inputs:
+              provider: "azurerm"
+              command: "plan"
+              workingDirectory: "$(tfWorkingDirectory)"
+              environmentServiceNameAzureRM: "$(azureServiceConnection)"
+              commandOptions: "-var-file=$(System.DefaultWorkingDirectory)/infra/environments/${{ parameters.environment }}/terraform.tfvars"
+
+          ## 1) Bootstrap apply: create RG + ACR + cosmosdb_mongo only
+          - task: TerraformTaskV4@4
+            displayName: Terraform Apply (Bootstrap RG + ACR)
+            inputs:
+              provider: "azurerm"
+              command: "apply"
+              workingDirectory: "$(tfWorkingDirectory)"
+              environmentServiceNameAzureRM: "$(azureServiceConnection)"
+              commandOptions: >
+                -auto-approve
+                -var-file=$(System.DefaultWorkingDirectory)/infra/environments/${{ parameters.environment }}/terraform.tfvars
+                -target=module.resource_group
+                -target=module.acr
+                -target=module.cosmosdb_mongo
+
+          # 2) Build & push image (now ACR and RG exist)
+          - task: AzureCLI@2
+            displayName: Build and Push Docker Image to ACR
+            inputs:
+              azureSubscription: "$(azureServiceConnection)"
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              inlineScript: |
+                # Optional: use a unique tag to avoid ‘latest’ race conditions
+                IMAGE_TAG=${BUILD_BUILDID}
+                # If you must use 'latest', set IMAGE_TAG=latest
+                IMAGE_TAG=latest
+
+                az acr build \
+                  --registry devacr1234567 \
+                  --image myapp:${IMAGE_TAG} \
+                  --resource-group dev-container-rg \
+                  ./app
+
+          # 3) Full apply: create/update Container App that pulls the image
+          - task: TerraformTaskV4@4
+            displayName: Terraform Apply (Full)
+            inputs:
+              provider: "azurerm"
+              command: "apply"
+              workingDirectory: "$(tfWorkingDirectory)"
+              environmentServiceNameAzureRM: "$(azureServiceConnection)"
+              commandOptions: >
+                -auto-approve
+                -var-file=$(System.DefaultWorkingDirectory)/infra/environments/${{ parameters.environment }}/terraform.tfvars
+
+
+#===================================================================================================================================
+#   above pipeline is our final file. uper wali offical file ha
+# ==================================================================================================================================
+
+
+
+
+
